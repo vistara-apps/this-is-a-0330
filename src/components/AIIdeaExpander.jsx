@@ -1,6 +1,9 @@
 import React, { useState } from 'react'
 import { Send, Sparkles, Lightbulb, Plus } from 'lucide-react'
 import { AIResponseBox } from './AIResponseBox'
+import { aiService } from '../lib/openai'
+import { ideaService, dbUtils } from '../services/database'
+import toast from 'react-hot-toast'
 
 export function AIIdeaExpander({ project, onUpdateProject }) {
   const [input, setInput] = useState('')
@@ -13,52 +16,44 @@ export function AIIdeaExpander({ project, onUpdateProject }) {
 
     setIsGenerating(true)
     
-    // Simulate AI response (replace with actual OpenAI call)
-    setTimeout(() => {
-      const mockExpansions = [
-        {
-          title: "Smart Home Energy Optimization",
-          description: "What if your assistant could predict energy usage patterns and automatically adjust settings to minimize costs while maintaining comfort?",
-          category: "Energy Efficiency"
-        },
-        {
-          title: "Predictive Maintenance Assistant",
-          description: "What if the system could detect potential appliance failures before they happen and schedule maintenance proactively?",
-          category: "Predictive Analytics"
-        },
-        {
-          title: "Voice-Controlled Everything",
-          description: "What if every device in your home could be controlled through natural language, creating a seamless voice interface?",
-          category: "User Interface"
-        },
-        {
-          title: "Adaptive Learning Environment",
-          description: "What if your home could learn your daily routines and automatically adjust lighting, temperature, and ambiance to optimize productivity?",
-          category: "Personalization"
-        }
-      ]
-      
-      setExpandedIdeas(mockExpansions)
+    try {
+      const context = `Project: ${project.projectName}\nDescription: ${project.description}`
+      const expansions = await aiService.expandIdea(input, context)
+      setExpandedIdeas(expansions)
+    } catch (error) {
+      console.error('Error expanding idea:', error)
+      toast.error('Failed to expand idea. Please try again.')
+    } finally {
       setIsGenerating(false)
-    }, 2000)
+    }
   }
 
-  const addIdeaToProject = (idea) => {
-    const newIdea = {
-      id: Date.now().toString(),
-      projectId: project.id,
-      title: idea.title,
-      details: idea.description,
-      generatedByAI: true,
-      createdAt: new Date()
+  const addIdeaToProject = async (idea) => {
+    try {
+      const newIdea = {
+        ideaId: dbUtils.generateId(),
+        projectId: project.projectId,
+        title: idea.title,
+        details: idea.description,
+        generatedByAI: true,
+        createdAt: new Date().toISOString()
+      }
+      
+      // Save to database
+      const savedIdea = await ideaService.createIdea(newIdea)
+      
+      // Update project with new idea
+      const updatedProject = {
+        ...project,
+        ideas: [...(project.ideas || []), savedIdea]
+      }
+      
+      onUpdateProject(updatedProject)
+      toast.success('Idea added to project!')
+    } catch (error) {
+      console.error('Error adding idea:', error)
+      toast.error('Failed to add idea to project')
     }
-    
-    const updatedProject = {
-      ...project,
-      ideas: [...(project.ideas || []), newIdea]
-    }
-    
-    onUpdateProject(updatedProject)
   }
 
   return (

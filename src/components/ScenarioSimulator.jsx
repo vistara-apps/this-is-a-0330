@@ -1,10 +1,14 @@
 import React, { useState } from 'react'
 import { Play, GitBranch, User, ArrowRight } from 'lucide-react'
 import { AIResponseBox } from './AIResponseBox'
+import { aiService } from '../lib/openai'
+import { scenarioService, dbUtils } from '../services/database'
+import toast from 'react-hot-toast'
 
 export function ScenarioSimulator({ project, onUpdateProject }) {
   const [scenario, setScenario] = useState('')
   const [userJourney, setUserJourney] = useState('')
+  const [selectedIdea, setSelectedIdea] = useState('')
   const [isSimulating, setIsSimulating] = useState(false)
   const [simulationResults, setSimulationResults] = useState(null)
 
@@ -14,51 +18,33 @@ export function ScenarioSimulator({ project, onUpdateProject }) {
 
     setIsSimulating(true)
     
-    // Simulate analysis (replace with actual AI processing)
-    setTimeout(() => {
-      const mockResults = {
-        overview: "User journey analysis completed with 3 potential friction points identified.",
-        steps: [
-          {
-            step: 1,
-            action: "User opens app",
-            outcome: "Successful",
-            friction: "low",
-            notes: "Smooth onboarding experience"
-          },
-          {
-            step: 2,
-            action: "User tries to connect device",
-            outcome: "Moderate difficulty",
-            friction: "medium",
-            notes: "Device discovery could be improved with visual indicators"
-          },
-          {
-            step: 3,
-            action: "User sets up automation",
-            outcome: "Challenging",
-            friction: "high",
-            notes: "Complex UI - consider wizard-style setup"
-          },
-          {
-            step: 4,
-            action: "User tests automation",
-            outcome: "Successful",
-            friction: "low",
-            notes: "Clear feedback and confirmation"
-          }
-        ],
-        recommendations: [
-          "Add visual device discovery indicators",
-          "Implement guided setup wizard for automations",
-          "Include progress indicators for complex tasks",
-          "Provide contextual help tooltips"
-        ]
+    try {
+      const ideaDescription = selectedIdea ? 
+        project.ideas?.find(i => i.ideaId === selectedIdea)?.details || scenario :
+        scenario
+        
+      const results = await aiService.simulateScenario(ideaDescription, userJourney)
+      
+      // Save simulation to database if we have a selected idea
+      if (selectedIdea) {
+        const simulationData = {
+          simulationId: dbUtils.generateId(),
+          ideaId: selectedIdea,
+          flowDescription: userJourney,
+          simulationResults: JSON.stringify(results),
+          createdAt: new Date().toISOString()
+        }
+        await scenarioService.createSimulation(simulationData)
       }
       
-      setSimulationResults(mockResults)
+      setSimulationResults(results)
+      toast.success('Scenario simulation completed!')
+    } catch (error) {
+      console.error('Error simulating scenario:', error)
+      toast.error('Failed to simulate scenario. Please try again.')
+    } finally {
       setIsSimulating(false)
-    }, 2500)
+    }
   }
 
   const getFrictionColor = (friction) => {
@@ -85,6 +71,27 @@ export function ScenarioSimulator({ project, onUpdateProject }) {
         </p>
 
         <form onSubmit={handleSimulate} className="space-y-4">
+          {project.ideas && project.ideas.length > 0 && (
+            <div>
+              <label className="block text-sm font-medium text-text-primary mb-2">
+                Select Idea to Test (Optional)
+              </label>
+              <select
+                value={selectedIdea}
+                onChange={(e) => setSelectedIdea(e.target.value)}
+                className="input-field"
+                disabled={isSimulating}
+              >
+                <option value="">Choose an idea or describe custom scenario below...</option>
+                {project.ideas.map((idea) => (
+                  <option key={idea.ideaId} value={idea.ideaId}>
+                    {idea.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          
           <div>
             <label className="block text-sm font-medium text-text-primary mb-2">
               Scenario Description
@@ -131,49 +138,72 @@ export function ScenarioSimulator({ project, onUpdateProject }) {
       >
         {simulationResults && (
           <div className="space-y-6">
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-              <h4 className="font-medium text-blue-900 mb-2">Analysis Overview</h4>
-              <p className="text-blue-800 text-sm">{simulationResults.overview}</p>
-            </div>
-
+            {/* User Journey Steps */}
             <div>
               <h4 className="font-medium text-text-primary mb-4">User Journey Flow</h4>
               <div className="space-y-3">
-                {simulationResults.steps.map((step, index) => (
+                {simulationResults.steps?.map((step, index) => (
                   <div key={index} className="flex items-start space-x-4 p-4 border border-gray-200 rounded-lg">
                     <div className="flex items-center space-x-2 min-w-0 flex-1">
                       <div className="w-6 h-6 bg-primary text-white rounded-full flex items-center justify-center text-xs font-medium">
-                        {step.step}
+                        {index + 1}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium text-text-primary">{step.action}</p>
-                        <p className="text-sm text-text-secondary">{step.notes}</p>
+                        <p className="font-medium text-text-primary">{step}</p>
                       </div>
                     </div>
-                    <div className="flex items-center space-x-2">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${getFrictionColor(step.friction)}`}>
-                        {step.friction} friction
-                      </span>
-                      {index < simulationResults.steps.length - 1 && (
-                        <ArrowRight className="w-4 h-4 text-gray-400" />
-                      )}
-                    </div>
+                    {index < simulationResults.steps.length - 1 && (
+                      <ArrowRight className="w-4 h-4 text-gray-400" />
+                    )}
                   </div>
                 ))}
               </div>
             </div>
 
-            <div>
-              <h4 className="font-medium text-text-primary mb-3">Recommendations</h4>
-              <ul className="space-y-2">
-                {simulationResults.recommendations.map((rec, index) => (
-                  <li key={index} className="flex items-start space-x-2">
-                    <span className="w-1.5 h-1.5 bg-accent rounded-full mt-2 flex-shrink-0"></span>
-                    <span className="text-text-secondary text-sm">{rec}</span>
-                  </li>
+            {/* Friction Points */}
+            {simulationResults.friction_points && simulationResults.friction_points.length > 0 && (
+              <div>
+                <h4 className="font-medium text-text-primary mb-3">Potential Friction Points</h4>
+                <ul className="space-y-2">
+                  {simulationResults.friction_points.map((friction, index) => (
+                    <li key={index} className="flex items-start space-x-2">
+                      <span className="w-1.5 h-1.5 bg-red-500 rounded-full mt-2 flex-shrink-0"></span>
+                      <span className="text-text-secondary text-sm">{friction}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* Recommendations */}
+            {simulationResults.recommendations && simulationResults.recommendations.length > 0 && (
+              <div>
+                <h4 className="font-medium text-text-primary mb-3">Recommendations</h4>
+                <ul className="space-y-2">
+                  {simulationResults.recommendations.map((rec, index) => (
+                    <li key={index} className="flex items-start space-x-2">
+                      <span className="w-1.5 h-1.5 bg-accent rounded-full mt-2 flex-shrink-0"></span>
+                      <span className="text-text-secondary text-sm">{rec}</span>
+                    </li>
                 ))}
               </ul>
-            </div>
+              </div>
+            )}
+
+            {/* Success Metrics */}
+            {simulationResults.success_metrics && simulationResults.success_metrics.length > 0 && (
+              <div>
+                <h4 className="font-medium text-text-primary mb-3">Success Metrics</h4>
+                <ul className="space-y-2">
+                  {simulationResults.success_metrics.map((metric, index) => (
+                    <li key={index} className="flex items-start space-x-2">
+                      <span className="w-1.5 h-1.5 bg-green-500 rounded-full mt-2 flex-shrink-0"></span>
+                      <span className="text-text-secondary text-sm">{metric}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         )}
       </AIResponseBox>

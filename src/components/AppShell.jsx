@@ -1,7 +1,20 @@
-import React from 'react'
-import { Lightbulb, Home, Settings, User } from 'lucide-react'
+import React, { useState } from 'react'
+import { Lightbulb, Home, Settings, User, LogOut, ChevronDown } from 'lucide-react'
+import { useAuth } from '../contexts/AuthContext'
+import toast from 'react-hot-toast'
 
 export function AppShell({ children, currentView, onNavigate, selectedProject }) {
+  const { user, signOut } = useAuth()
+  const [showUserMenu, setShowUserMenu] = useState(false)
+
+  const handleSignOut = async () => {
+    try {
+      await signOut()
+      toast.success('Signed out successfully')
+    } catch (error) {
+      toast.error('Failed to sign out')
+    }
+  }
   return (
     <div className="min-h-screen bg-bg">
       {/* Header */}
@@ -38,10 +51,33 @@ export function AppShell({ children, currentView, onNavigate, selectedProject })
                 <span>Settings</span>
               </button>
               
-              <button className="flex items-center space-x-2 px-3 py-2 rounded-md text-sm font-medium text-text-secondary hover:text-text-primary transition-colors">
-                <User className="w-4 h-4" />
-                <span>Profile</span>
-              </button>
+              {/* User Menu */}
+              <div className="relative">
+                <button
+                  onClick={() => setShowUserMenu(!showUserMenu)}
+                  className="flex items-center space-x-2 px-3 py-2 rounded-md text-sm font-medium text-text-secondary hover:text-text-primary transition-colors"
+                >
+                  <User className="w-4 h-4" />
+                  <span className="max-w-32 truncate">{user?.email}</span>
+                  <ChevronDown className="w-3 h-3" />
+                </button>
+                
+                {showUserMenu && (
+                  <div className="absolute right-0 mt-2 w-48 bg-surface rounded-lg shadow-card border border-gray-200 py-1 z-50">
+                    <div className="px-3 py-2 border-b border-gray-200">
+                      <p className="text-sm font-medium text-text-primary truncate">{user?.email}</p>
+                      <p className="text-xs text-text-secondary">Free Plan</p>
+                    </div>
+                    <button
+                      onClick={handleSignOut}
+                      className="w-full flex items-center space-x-2 px-3 py-2 text-sm text-text-secondary hover:text-text-primary hover:bg-gray-50 transition-colors"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </nav>
           </div>
         </div>
